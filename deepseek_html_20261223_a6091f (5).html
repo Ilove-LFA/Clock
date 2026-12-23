@@ -1,0 +1,1606 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>時計</title>
+<style>
+  :root {
+    --bg: #f5f0e6;
+    --fg: #2b2b2b;
+    --accent: #b33a3a;
+    --sub: #7a6a53;
+    --panel: #fffdf7;
+    --border: #d8cdb8;
+    --shadow: rgba(0,0,0,0.08);
+    --danger: #a33;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
+    background: var(--bg);
+    color: var(--fg);
+    transition: background 0.3s, color 0.3s;
+    overflow-x: hidden;
+  }
+  .app {
+    display: flex;
+    min-height: 100vh;
+  }
+  body.menu-right .app { flex-direction: row-reverse; }
+
+  /* メニュー */
+  .sidebar {
+    width: 220px;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    transition: width 0.25s ease, transform 0.25s ease;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  body.menu-right .sidebar {
+    border-right: none;
+    border-left: 1px solid var(--border);
+  }
+  .sidebar.collapsed { width: 56px; }
+  .sidebar-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 12px;
+    border-bottom: 1px solid var(--border);
+    min-height: 56px;
+  }
+  .sidebar-title {
+    font-size: 15px;
+    letter-spacing: 2px;
+    white-space: nowrap;
+    flex: 1;
+  }
+  .sidebar.collapsed .sidebar-title { display: none; }
+  .menu-toggle {
+    background: none;
+    border: none;
+    color: var(--fg);
+    font-size: 20px;
+    cursor: pointer;
+    padding: 4px 8px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .menu-list {
+    list-style: none;
+    margin: 0;
+    padding: 8px 0;
+    flex: 1;
+  }
+  .menu-list li {
+    padding: 12px 16px;
+    cursor: pointer;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    white-space: nowrap;
+    border-left: 3px solid transparent;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  body.menu-right .menu-list li {
+    border-left: none;
+    border-right: 3px solid transparent;
+  }
+  .menu-list li:hover { background: var(--panel); }
+  .menu-list li.active {
+    border-left-color: var(--accent);
+    color: var(--accent);
+    font-weight: bold;
+  }
+  body.menu-right .menu-list li.active {
+    border-left-color: transparent;
+    border-right-color: var(--accent);
+  }
+  .menu-list .icon { font-size: 18px; width: 20px; text-align: center; flex-shrink: 0; }
+  .menu-list .label { transition: opacity 0.2s; }
+  .sidebar.collapsed .menu-list .label { opacity: 0; width: 0; overflow: hidden; }
+
+  .main {
+    flex: 1;
+    padding: 24px;
+    overflow-x: hidden;
+    min-width: 0;
+  }
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* 時計パネル：全画面中央寄せ */
+  #panel-clock.active {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    position: relative;
+    min-height: calc(100vh - 48px);
+  }
+  .clock-area {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 32px;
+    width: 100%;
+    flex: 1;
+    padding: 20px 0;
+  }
+  @media (min-width: 720px) {
+    .clock-area.row {
+      flex-direction: row;
+      justify-content: center;
+      align-items: center;
+      gap: 60px;
+    }
+  }
+  #analogWrap {
+    display: flex;
+    justify-content: center;
+    width: auto;
+  }
+  svg.analog {
+    width: min(var(--analog-size, 42vh), 42vw, 400px);
+    height: auto;
+    aspect-ratio: 1 / 1;
+  }
+  .digital-area { text-align: center; width: auto; }
+  .digital-main {
+    font-size: var(--fs-clock-main, clamp(48px, 14vw, 180px));
+    font-weight: bold;
+    letter-spacing: 2px;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    line-height: 1.1;
+    word-break: keep-all;
+  }
+  .digital-alt {
+    font-size: var(--fs-clock-alt, clamp(20px, 5vw, 56px));
+    color: var(--sub);
+    margin-top: 6px;
+    font-variant-numeric: tabular-nums;
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+  }
+  .date-main {
+    font-size: var(--fs-date, clamp(16px, 2.5vw, 32px));
+    margin-top: 14px;
+    letter-spacing: 1px;
+  }
+  .date-alt {
+    font-size: var(--fs-date-alt, clamp(14px, 2vw, 24px));
+    color: var(--sub);
+    margin-top: 4px;
+  }
+  .sync-status {
+    font-size: 12px;
+    color: var(--sub);
+    text-align: center;
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .sync-status .dot {
+    display: inline-block;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--sub);
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+  .sync-status .dot.ok { background: #4a9d5f; }
+  .sync-status .dot.err { background: var(--danger); }
+
+  /* カード・共通 */
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 3px var(--shadow);
+  }
+  .card h3 {
+    margin: 0 0 16px;
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: var(--accent);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 10px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px dashed var(--border);
+    flex-wrap: wrap;
+  }
+  .row:last-child { border-bottom: none; }
+  .row label { font-size: 14px; flex: 1 1 auto; min-width: 0; }
+  select, input[type="text"], input[type="number"], input[type="time"] {
+    background: var(--panel);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 7px 10px;
+    font-size: 14px;
+    font-family: inherit;
+    max-width: 100%;
+  }
+  .row select, .row input[type="text"], .row input[type="number"] {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  input[type="color"] {
+    width: 44px; height: 32px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  button.btn {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 9px 18px;
+    font-size: 14px;
+    cursor: pointer;
+    font-family: inherit;
+    letter-spacing: 1px;
+    transition: opacity 0.15s;
+  }
+  button.btn:hover { opacity: 0.85; }
+  button.btn.sec { background: transparent; color: var(--fg); border: 1px solid var(--border); }
+  button.btn.danger { background: var(--danger); }
+
+  .list-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+    background: var(--panel);
+  }
+  .list-item .info { font-size: var(--fs-list, 14px); min-width: 0; flex: 1 1 140px; word-break: break-word; }
+  .list-item .info small { color: var(--sub); }
+  .list-item > div:last-child { flex-wrap: wrap; }
+  .toggle {
+    position: relative;
+    width: 46px; height: 24px;
+    background: var(--border);
+    border-radius: 12px;
+    cursor: pointer;
+    transition: 0.2s;
+    flex-shrink: 0;
+  }
+  .toggle.on { background: var(--accent); }
+  .toggle::after {
+    content: '';
+    position: absolute;
+    top: 3px; left: 3px;
+    width: 18px; height: 18px;
+    background: #fff;
+    border-radius: 50%;
+    transition: 0.2s;
+  }
+  .toggle.on::after { left: 25px; }
+  .hint { font-size: 12px; color: var(--sub); margin-top: 8px; line-height: 1.6; }
+
+  /* タイマー：全画面中央寄せ */
+  #panel-timer.active {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    min-height: calc(100vh - 48px);
+  }
+  #panel-timer .card {
+    width: 100%;
+    max-width: 900px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 36px 24px;
+  }
+  #panel-timer .card h3 {
+    width: 100%;
+    text-align: left;
+  }
+  .timer-display {
+    font-size: var(--fs-timer, clamp(56px, 16vw, 220px));
+    text-align: center;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+    font-family: "SF Mono", Menlo, Consolas, monospace;
+    margin: 24px 0;
+    line-height: 1.05;
+  }
+  .timer-inputs {
+    display: flex; gap: 12px;
+    justify-content: center; align-items: center;
+    flex-wrap: wrap;
+    font-size: 18px;
+  }
+  .timer-inputs input {
+    width: 90px;
+    text-align: center;
+    font-size: 20px;
+    padding: 10px 8px;
+  }
+  .timer-buttons {
+    display: flex;
+    gap: 14px;
+    justify-content: center;
+    margin-top: 28px;
+    flex-wrap: wrap;
+  }
+  .timer-buttons .btn {
+    font-size: 18px;
+    padding: 14px 32px;
+    border-radius: 6px;
+  }
+
+  /* モーダル */
+  .modal-bg {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.45);
+    display: none;
+    align-items: center; justify-content: center;
+    z-index: 100; padding: 16px;
+  }
+  .modal-bg.show { display: flex; }
+  .modal {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 20px;
+    max-width: 440px; width: 100%;
+    max-height: 90vh; overflow-y: auto;
+  }
+  .modal h3 { margin-top: 0; color: var(--accent); }
+  .modal .field { margin-bottom: 14px; }
+  .modal .field label { display: block; font-size: 13px; margin-bottom: 5px; color: var(--sub); }
+  .modal .field input, .modal .field select { width: 100%; }
+  .modal .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+
+  /* バナー */
+  #banner {
+    position: fixed;
+    top: 20px; left: 50%;
+    transform: translateX(-50%) translateY(-20px);
+    background: var(--accent);
+    color: #fff;
+    padding: 14px 24px;
+    border-radius: 6px;
+    font-size: 15px;
+    letter-spacing: 1px;
+    display: none;
+    z-index: 200;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+    opacity: 0;
+    transition: opacity 0.25s, transform 0.25s;
+    max-width: calc(100vw - 32px);
+    text-align: center;
+  }
+  #banner.show { display: block; opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .swatches { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .swatch {
+    width: 40px; height: 40px;
+    border-radius: 6px;
+    cursor: pointer;
+    border: 2px solid var(--border);
+    transition: transform 0.15s;
+  }
+  .swatch:hover { transform: scale(1.08); }
+
+  /* スマホ用メニューボタン */
+  .mobile-menu-btn {
+    display: none;
+    position: fixed;
+    top: 12px; left: 12px;
+    z-index: 60;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    width: 44px; height: 44px;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    color: var(--fg);
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+  }
+  body.menu-right .mobile-menu-btn { left: auto; right: 12px; }
+
+  .sidebar-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.35);
+    z-index: 40;
+  }
+  .sidebar-backdrop.show { display: block; }
+
+  @media (max-width: 719px) {
+    .sidebar {
+      position: fixed;
+      top: 0; left: 0;
+      height: 100vh;
+      width: 220px;
+      z-index: 50;
+      transform: translateX(-100%);
+      box-shadow: 2px 0 12px rgba(0,0,0,0.15);
+    }
+    .sidebar.open { transform: translateX(0); }
+    body.menu-right .sidebar {
+      left: auto;
+      right: 0;
+      transform: translateX(100%);
+      box-shadow: -2px 0 12px rgba(0,0,0,0.15);
+    }
+    body.menu-right .sidebar.open { transform: translateX(0); }
+
+    .sidebar.collapsed { width: 220px; }
+    .sidebar.collapsed .sidebar-title { display: inline; }
+    .sidebar.collapsed .menu-list .label { opacity: 1; width: auto; overflow: visible; }
+
+    .mobile-menu-btn { display: flex; }
+    .main {
+      padding: 16px;
+      padding-top: 60px;
+      width: 100%;
+    }
+    .card { padding: 16px; }
+
+    #panel-clock.active {
+      min-height: calc(100vh - 76px);
+    }
+    #panel-timer.active {
+      min-height: calc(100vh - 76px);
+    }
+    #panel-timer .card { padding: 24px 16px; }
+    .timer-display {
+      font-size: var(--fs-timer, clamp(40px, 14vw, 100px));
+      margin: 18px 0;
+    }
+    .timer-inputs { gap: 6px; font-size: 14px; }
+    .timer-inputs input { width: 64px; font-size: 16px; }
+    .timer-buttons { gap: 8px; }
+    .timer-buttons .btn { font-size: 15px; padding: 11px 20px; }
+
+    .clock-area { gap: 20px; padding: 12px 0; }
+    .clock-area.row { gap: 24px; }
+    svg.analog {
+      width: min(var(--analog-size, 60vw), 300px);
+    }
+    .digital-main {
+      font-size: var(--fs-clock-main, clamp(36px, 12vw, 80px));
+    }
+    .digital-alt {
+      font-size: var(--fs-clock-alt, clamp(16px, 5vw, 28px));
+    }
+    .date-main {
+      font-size: var(--fs-date, clamp(14px, 3.5vw, 20px));
+    }
+    .date-alt {
+      font-size: var(--fs-date-alt, clamp(12px, 3vw, 16px));
+    }
+
+    .sidebar-backdrop.show { display: block; }
+  }
+  @media (min-width: 720px) {
+    .sidebar-backdrop.show { display: none; }
+  }
+</style>
+</head>
+<body>
+<button class="mobile-menu-btn" id="mobileMenuBtn" aria-label="メニュー">☰</button>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <button class="menu-toggle" id="menuToggle" title="メニュー開閉">☰</button>
+      <span class="sidebar-title">時計</span>
+    </div>
+    <ul class="menu-list" id="menuList">
+      <li data-tab="clock" class="active"><span class="icon">◷</span><span class="label">時計</span></li>
+      <li data-tab="alarm"><span class="icon">⏰</span><span class="label">アラーム</span></li>
+      <li data-tab="timer"><span class="icon">⏱</span><span class="label">タイマー</span></li>
+      <li data-tab="chime"><span class="icon">♪</span><span class="label">時報</span></li>
+      <li data-tab="settings"><span class="icon">⚙</span><span class="label">設定</span></li>
+    </ul>
+  </aside>
+
+  <main class="main">
+    <section class="panel active" id="panel-clock">
+      <div class="clock-area" id="clockArea">
+        <div id="analogWrap">
+          <svg class="analog" viewBox="0 0 200 200" id="analogSvg">
+            <circle cx="100" cy="100" r="95" fill="none" stroke="var(--border)" stroke-width="3"/>
+            <circle cx="100" cy="100" r="90" fill="none" stroke="var(--border)" stroke-width="1"/>
+            <g id="ticks"></g>
+            <line id="handHour" x1="100" y1="100" x2="100" y2="55" stroke="var(--fg)" stroke-width="5" stroke-linecap="round"/>
+            <line id="handMin" x1="100" y1="100" x2="100" y2="32" stroke="var(--fg)" stroke-width="3" stroke-linecap="round"/>
+            <line id="handSec" x1="100" y1="100" x2="100" y2="22" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"/>
+            <circle cx="100" cy="100" r="5" fill="var(--accent)"/>
+          </svg>
+        </div>
+        <div class="digital-area">
+          <div class="digital-main" id="digitalMain">--:--:--</div>
+          <div class="digital-alt" id="digitalAlt"></div>
+          <div class="date-main" id="dateMain">----</div>
+          <div class="date-alt" id="dateAlt"></div>
+        </div>
+      </div>
+      <div class="sync-status" id="syncStatus">
+        <span class="dot"></span><span id="syncText">時刻同期中...</span>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-alarm">
+      <div class="card">
+        <h3>アラーム</h3>
+        <div id="alarmList"></div>
+        <button class="btn" id="addAlarmBtn" style="margin-top:8px;">＋ アラーム追加</button>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-timer">
+      <div class="card">
+        <h3>タイマー</h3>
+        <div class="timer-display" id="timerDisplay">00:00:00</div>
+        <div class="timer-inputs">
+          <input type="number" id="tHour" min="0" max="99" value="0"> 時
+          <input type="number" id="tMin" min="0" max="59" value="5"> 分
+          <input type="number" id="tSec" min="0" max="59" value="0"> 秒
+        </div>
+        <div class="timer-buttons">
+          <button class="btn" id="timerStart">スタート</button>
+          <button class="btn sec" id="timerPause">一時停止</button>
+          <button class="btn danger" id="timerReset">リセット</button>
+        </div>
+        <div class="hint" style="width:100%;text-align:center;">※ 終了時に設定したサウンドが鳴ります</div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-chime">
+      <div class="card">
+        <h3>時報</h3>
+        <div class="row">
+          <label>時報を鳴らす</label>
+          <div class="toggle" id="chimeEnabled"></div>
+        </div>
+        <div class="row">
+          <label>鳴らすタイミング</label>
+          <select id="chimeMode">
+            <option value="hourly">毎正時</option>
+            <option value="interval">N分毎</option>
+            <option value="fixed">指定時刻</option>
+          </select>
+        </div>
+        <div class="row" id="chimeIntervalRow" style="display:none;">
+          <label>間隔（分）</label>
+          <input type="number" id="chimeInterval" min="1" max="60" value="30" style="width:80px;">
+        </div>
+        <div class="row" id="chimeFixedRow" style="display:none;">
+          <label>指定時刻（カンマ区切り）</label>
+          <input type="text" id="chimeFixed" placeholder="8:00,12:00,18:00" style="width:200px;">
+        </div>
+        <div class="row">
+          <label>サウンド</label>
+          <select id="chimeSound"></select>
+        </div>
+        <button class="btn sec" id="testChimeBtn" style="margin-top:8px;">試聴</button>
+        <div class="hint">※ 毎秒チェックし、条件に一致したら鳴らします。</div>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-settings">
+      <div class="card">
+        <h3>表示設定</h3>
+        <div class="row">
+          <label>アナログ時計</label>
+          <div class="toggle" id="showAnalog"></div>
+        </div>
+        <div class="row">
+          <label>デジタル時計</label>
+          <div class="toggle" id="showDigital"></div>
+        </div>
+        <div class="row">
+          <label>時刻表示</label>
+          <select id="timeMode">
+            <option value="both">24時間 + 12時間（両方）</option>
+            <option value="24">24時間制のみ</option>
+            <option value="12">12時間制のみ</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>日付表示</label>
+          <select id="dateMode">
+            <option value="both">西暦 + 和暦（両方）</option>
+            <option value="west">西暦のみ</option>
+            <option value="jp">和暦のみ</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>並び（PC幅）</label>
+          <select id="layoutMode">
+            <option value="row">横並び</option>
+            <option value="column">縦並び</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>文字サイズ（px）</h3>
+        <div class="hint" style="margin-bottom:10px;">0 または空欄で自動（画面幅に合わせる）になります。</div>
+        <div class="row">
+          <label>時計メイン</label>
+          <input type="number" id="fsClockMain" min="0" max="400" placeholder="自動" style="width:90px;">
+        </div>
+        <div class="row">
+          <label>時計サブ（12時間）</label>
+          <input type="number" id="fsClockAlt" min="0" max="200" placeholder="自動" style="width:90px;">
+        </div>
+        <div class="row">
+          <label>日付メイン</label>
+          <input type="number" id="fsDate" min="0" max="120" placeholder="自動" style="width:90px;">
+        </div>
+        <div class="row">
+          <label>日付サブ（和暦）</label>
+          <input type="number" id="fsDateAlt" min="0" max="120" placeholder="自動" style="width:90px;">
+        </div>
+        <div class="row">
+          <label>タイマー表示</label>
+          <input type="number" id="fsTimer" min="0" max="300" placeholder="自動" style="width:90px;">
+        </div>
+        <div class="row">
+          <label>アラーム一覧</label>
+          <input type="number" id="fsList" min="0" max="80" placeholder="自動" style="width:90px;">
+        </div>
+        <div class="row">
+          <label>アナログ時計サイズ</label>
+          <input type="number" id="analogSize" min="0" max="800" placeholder="自動" style="width:90px;">
+        </div>
+        <button class="btn sec" id="resetFontSizes" style="margin-top:8px;">文字サイズリセット</button>
+      </div>
+
+      <div class="card">
+        <h3>配色</h3>
+        <div class="row">
+          <label>プリセット</label>
+          <div class="swatches" id="themeSwatches"></div>
+        </div>
+        <div class="row">
+          <label>背景色</label>
+          <input type="color" id="colorBg">
+        </div>
+        <div class="row">
+          <label>文字色</label>
+          <input type="color" id="colorFg">
+        </div>
+        <div class="row">
+          <label>アクセント色</label>
+          <input type="color" id="colorAccent">
+        </div>
+        <div class="row">
+          <label>パネル色</label>
+          <input type="color" id="colorPanel">
+        </div>
+        <button class="btn sec" id="resetColors" style="margin-top:8px;">配色リセット</button>
+      </div>
+
+      <div class="card">
+        <h3>サウンド追加</h3>
+        <div class="hint" style="margin-bottom:10px;">MP3等の音声ファイルを追加できます（localStorage保存）。</div>
+        <input type="file" id="soundUpload" accept="audio/*" style="max-width:100%;">
+        <div id="customSoundList" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="card">
+        <h3>メニュー</h3>
+        <div class="row">
+          <label>起動時に閉じる</label>
+          <div class="toggle" id="menuCollapsedInit"></div>
+        </div>
+        <div class="row">
+          <label>メニューの位置</label>
+          <select id="menuPosition">
+            <option value="left">左</option>
+            <option value="right">右</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>設定の保存・復元</h3>
+        <div class="hint" style="margin-bottom:10px;">
+          設定をJSONファイルに保存できます。ファイルを差し替えても復元可能です。
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn" id="exportSettings">設定を保存（ダウンロード）</button>
+          <button class="btn sec" id="importSettingsBtn">設定を読み込み</button>
+          <input type="file" id="importSettingsFile" accept="application/json,.json" style="display:none;">
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>初期化</h3>
+        <button class="btn danger" id="resetAll">全設定をリセット</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal-bg" id="alarmModalBg">
+  <div class="modal">
+    <h3 id="alarmModalTitle">アラーム設定</h3>
+    <div class="field">
+      <label>時刻</label>
+      <input type="time" id="alarmTime" step="1">
+    </div>
+    <div class="field">
+      <label>ラベル（任意）</label>
+      <input type="text" id="alarmLabel" placeholder="起床、会議など">
+    </div>
+    <div class="field">
+      <label>サウンド</label>
+      <select id="alarmSound"></select>
+    </div>
+    <div class="field">
+      <label>スヌーズ</label>
+      <select id="alarmSnooze">
+        <option value="off">なし</option>
+        <option value="5">5分</option>
+        <option value="10">10分</option>
+        <option value="15">15分</option>
+        <option value="custom">カスタム</option>
+      </select>
+    </div>
+    <div class="field" id="alarmSnoozeCustomRow" style="display:none;">
+      <label>スヌーズ間隔（分）</label>
+      <input type="number" id="alarmSnoozeCustom" min="1" max="60" value="10">
+    </div>
+    <div class="field" id="alarmSnoozeCountRow" style="display:none;">
+      <label>スヌーズ回数（最大）</label>
+      <input type="number" id="alarmSnoozeCount" min="1" max="20" value="3">
+    </div>
+    <div class="actions">
+      <button class="btn sec" id="alarmCancel">キャンセル</button>
+      <button class="btn" id="alarmSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<div id="banner"></div>
+
+<script>
+const DEFAULT_COLORS = {
+  bg: '#f5f0e6',
+  fg: '#2b2b2b',
+  accent: '#b33a3a',
+  sub: '#7a6a53',
+  panel: '#fffdf7',
+  border: '#d8cdb8'
+};
+const THEME_PRESETS = {
+  '和風': DEFAULT_COLORS,
+  '墨': { bg:'#1a1a1a', fg:'#e8e6e0', accent:'#c9a227', sub:'#9a8f7a', panel:'#242424', border:'#3a3a3a' },
+  '白': { bg:'#ffffff', fg:'#222222', accent:'#2f6fb3', sub:'#777777', panel:'#f7f7f7', border:'#dddddd' },
+  'レトロ': { bg:'#e8dcc0', fg:'#4a3b2a', accent:'#a0522d', sub:'#8a7a5a', panel:'#f5ecd6', border:'#c9b896' },
+  '夜桜': { bg:'#1e1b2e', fg:'#f0e6f0', accent:'#e88ab0', sub:'#a08aa8', panel:'#2a2640', border:'#3f3a55' }
+};
+const DEFAULT_FONT_SIZES = {
+  clockMain: 0,
+  clockAlt: 0,
+  date: 0,
+  dateAlt: 0,
+  timer: 0,
+  list: 0,
+  analogSize: 0
+};
+const DEFAULT_STATE = {
+  showAnalog: true,
+  showDigital: true,
+  timeMode: 'both',
+  dateMode: 'both',
+  layoutMode: 'row',
+  colors: { ...DEFAULT_COLORS },
+  fontSizes: { ...DEFAULT_FONT_SIZES },
+  chime: {
+    enabled: false,
+    mode: 'hourly',
+    interval: 30,
+    fixed: '8:00,12:00,18:00',
+    sound: 'chime1',
+    lastFiredKey: ''
+  },
+  alarms: [],
+  timerSound: 'chime2',
+  customSounds: [],
+  menuCollapsedInit: false,
+  menuPosition: 'left'
+};
+
+let state = loadState();
+function loadState() {
+  try {
+    const raw = localStorage.getItem('clockAppState2');
+    if (!raw) return JSON.parse(JSON.stringify(DEFAULT_STATE));
+    const s = JSON.parse(raw);
+    const merged = JSON.parse(JSON.stringify(DEFAULT_STATE));
+    Object.assign(merged, s);
+    merged.chime = Object.assign({}, DEFAULT_STATE.chime, s.chime || {});
+    merged.colors = Object.assign({}, DEFAULT_COLORS, s.colors || {});
+    merged.fontSizes = Object.assign({}, DEFAULT_FONT_SIZES, s.fontSizes || {});
+    merged.alarms = s.alarms || [];
+    merged.customSounds = s.customSounds || [];
+    return merged;
+  } catch (e) {
+    return JSON.parse(JSON.stringify(DEFAULT_STATE));
+  }
+}
+function saveState() {
+  try { localStorage.setItem('clockAppState2', JSON.stringify(state)); }
+  catch (e) { console.warn('保存失敗', e); }
+}
+
+let timeOffset = 0;
+let synced = false;
+function getNow() { return new Date(Date.now() + timeOffset); }
+
+async function syncTime() {
+  const dot = document.querySelector('#syncStatus .dot');
+  const text = document.getElementById('syncText');
+  try {
+    const res = await fetch('https://worldtimeapi.org/api/ip', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const serverMs = new Date(data.datetime).getTime();
+    timeOffset = serverMs - Date.now();
+    synced = true;
+    dot.className = 'dot ok';
+    text.textContent = '時刻同期済み（' + data.timezone + '）';
+    setTimeout(syncTime, 5 * 60 * 1000);
+  } catch (e) {
+    synced = false;
+    dot.className = 'dot err';
+    text.textContent = '同期失敗（ローカル時刻を使用）';
+    setTimeout(syncTime, 60 * 1000);
+  }
+}
+
+let audioCtx = null;
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+function tone(ctx, freq, start, dur, vol = 0.25, type = 'sine') {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.value = freq;
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  gain.gain.setValueAtTime(0, ctx.currentTime + start);
+  gain.gain.linearRampToValueAtTime(vol, ctx.currentTime + start + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + dur);
+  osc.start(ctx.currentTime + start);
+  osc.stop(ctx.currentTime + start + dur + 0.05);
+}
+const BUILTIN_SOUNDS = {
+  chime1: { name: 'チャイムA（ウェストミンスター風）', play: () => {
+    const ctx = getAudioCtx();
+    const notes = [523.25, 587.33, 659.25, 783.99];
+    let t = 0;
+    for (let r = 0; r < 2; r++) for (const f of notes) { tone(ctx, f, t, 0.5, 0.22); t += 0.45; }
+  }},
+  chime2: { name: 'チャイムB（4音上昇）', play: () => {
+    const ctx = getAudioCtx();
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    let t = 0; for (const f of notes) { tone(ctx, f, t, 0.6, 0.25); t += 0.4; }
+  }},
+  chime3: { name: 'チャイムC（2音下降）', play: () => {
+    const ctx = getAudioCtx();
+    tone(ctx, 783.99, 0, 0.7, 0.25);
+    tone(ctx, 523.25, 0.6, 1.0, 0.25);
+  }},
+  chime4: { name: 'チャイムD（アルペジオ）', play: () => {
+    const ctx = getAudioCtx();
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    let t = 0; for (const f of notes) { tone(ctx, f, t, 0.5, 0.2); t += 0.15; }
+    tone(ctx, 1046.5, t, 1.2, 0.18);
+  }},
+  chime5: { name: 'チャイムE（防災無線風）', play: () => {
+    const ctx = getAudioCtx();
+    const seq = [[659.25,0],[783.99,0.5],[659.25,1.0],[587.33,1.5],[523.25,2.0],[587.33,2.5],[659.25,3.0],[783.99,3.5]];
+    for (const [f,t] of seq) { tone(ctx, f, t, 0.45, 0.2); tone(ctx, f/2, t, 0.45, 0.08); }
+  }}
+};
+const audioPlayers = {};
+function playCustomSound(id) {
+  const s = state.customSounds.find(x => x.id === id);
+  if (!s) return;
+  if (!audioPlayers[id]) audioPlayers[id] = new Audio(s.dataUrl);
+  audioPlayers[id].currentTime = 0;
+  audioPlayers[id].play().catch(e => console.warn('再生失敗', e));
+}
+function playSound(soundId) {
+  if (!soundId) return;
+  if (BUILTIN_SOUNDS[soundId]) BUILTIN_SOUNDS[soundId].play();
+  else if (soundId.startsWith('custom:')) playCustomSound(soundId.slice(7));
+}
+function buildSoundOptions(selectEl) {
+  selectEl.innerHTML = '';
+  for (const [id, s] of Object.entries(BUILTIN_SOUNDS)) {
+    const opt = document.createElement('option');
+    opt.value = id; opt.textContent = s.name;
+    selectEl.appendChild(opt);
+  }
+  for (const s of state.customSounds) {
+    const opt = document.createElement('option');
+    opt.value = 'custom:' + s.id;
+    opt.textContent = '追加: ' + s.name;
+    selectEl.appendChild(opt);
+  }
+}
+
+const ticksGroup = document.getElementById('ticks');
+(function buildTicks() {
+  for (let i = 0; i < 60; i++) {
+    const angle = (i * 6) * Math.PI / 180;
+    const isHour = i % 5 === 0;
+    const r1 = isHour ? 80 : 88, r2 = 92;
+    const x1 = 100 + Math.sin(angle) * r1;
+    const y1 = 100 - Math.cos(angle) * r1;
+    const x2 = 100 + Math.sin(angle) * r2;
+    const y2 = 100 - Math.cos(angle) * r2;
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+    line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+    line.setAttribute('stroke', isHour ? 'var(--fg)' : 'var(--border)');
+    line.setAttribute('stroke-width', isHour ? 2.5 : 1);
+    ticksGroup.appendChild(line);
+  }
+})();
+const handHour = document.getElementById('handHour');
+const handMin = document.getElementById('handMin');
+const handSec = document.getElementById('handSec');
+
+function toWareki(date) {
+  const y = date.getFullYear(), m = date.getMonth() + 1, d = date.getDate();
+  const eras = [
+    { name:'令和', start: new Date(2019,4,1) },
+    { name:'平成', start: new Date(1989,0,8) },
+    { name:'昭和', start: new Date(1926,11,25) },
+    { name:'大正', start: new Date(1912,6,30) },
+    { name:'明治', start: new Date(1868,0,25) }
+  ];
+  for (const e of eras) {
+    if (date >= e.start) {
+      const year = y - e.start.getFullYear() + 1;
+      return `${e.name}${year === 1 ? '元' : year}年${m}月${d}日`;
+    }
+  }
+  return '';
+}
+const WEEKDAYS = ['日','月','火','水','木','金','土'];
+function pad2(n) { return String(n).padStart(2,'0'); }
+
+function updateClock() {
+  const now = getNow();
+  const h = now.getHours(), m = now.getMinutes(), s = now.getSeconds(), ms = now.getMilliseconds();
+
+  const secAngle = (s + ms/1000) * 6;
+  const minAngle = (m + s/60) * 6;
+  const hourAngle = ((h % 12) + m/60) * 30;
+  handSec.setAttribute('transform', `rotate(${secAngle} 100 100)`);
+  handMin.setAttribute('transform', `rotate(${minAngle} 100 100)`);
+  handHour.setAttribute('transform', `rotate(${hourAngle} 100 100)`);
+
+  const time24 = `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  const time12 = `${pad2(h12)}:${pad2(m)}:${pad2(s)} ${h < 12 ? 'AM' : 'PM'}`;
+
+  const mainEl = document.getElementById('digitalMain');
+  const altEl = document.getElementById('digitalAlt');
+  if (state.timeMode === 'both') { mainEl.textContent = time24; altEl.textContent = time12; }
+  else if (state.timeMode === '24') { mainEl.textContent = time24; altEl.textContent = ''; }
+  else { mainEl.textContent = time12; altEl.textContent = ''; }
+
+  const wd = WEEKDAYS[now.getDay()];
+  const west = `${now.getFullYear()}年${now.getMonth()+1}月${now.getDate()}日（${wd}）`;
+  const jp = `${toWareki(now)}（${wd}）`;
+  const dateMain = document.getElementById('dateMain');
+  const dateAlt = document.getElementById('dateAlt');
+  if (state.dateMode === 'both') { dateMain.textContent = west; dateAlt.textContent = jp; }
+  else if (state.dateMode === 'west') { dateMain.textContent = west; dateAlt.textContent = ''; }
+  else { dateMain.textContent = jp; dateAlt.textContent = ''; }
+
+  checkChime(now);
+  checkAlarms(now);
+}
+
+function checkChime(now) {
+  if (!state.chime.enabled) return;
+  const h = now.getHours(), m = now.getMinutes(), s = now.getSeconds();
+  let fire = false, key = '';
+  if (state.chime.mode === 'hourly') {
+    if (m === 0 && s === 0) { fire = true; key = `h-${h}`; }
+  } else if (state.chime.mode === 'interval') {
+    const iv = Math.max(1, Math.min(60, state.chime.interval | 0));
+    if (m % iv === 0 && s === 0) { fire = true; key = `i-${h}-${m}`; }
+  } else if (state.chime.mode === 'fixed') {
+    if (s === 0) {
+      const targets = state.chime.fixed.split(',').map(x => x.trim()).filter(Boolean);
+      for (const t of targets) {
+        const [th, tm] = t.split(':').map(Number);
+        if (th === h && tm === m) { fire = true; key = `f-${h}-${m}`; break; }
+      }
+    }
+  }
+  if (fire && state.chime.lastFiredKey !== key) {
+    state.chime.lastFiredKey = key;
+    saveState();
+    playSound(state.chime.sound);
+    showBanner(`時報 ${pad2(h)}:${pad2(m)}`);
+  }
+}
+
+function checkAlarms(now) {
+  const h = now.getHours(), m = now.getMinutes(), s = now.getSeconds();
+  const nowMs = now.getTime();
+  for (const a of state.alarms) {
+    if (!a.enabled) continue;
+    if (a.snoozedUntil && nowMs >= a.snoozedUntil) {
+      a.snoozedUntil = null;
+      saveState();
+      triggerAlarm(a);
+      continue;
+    }
+    if (s === 0) {
+      const [ah, am] = a.time.split(':').map(Number);
+      if (ah === h && am === m && !a.snoozedUntil) triggerAlarm(a);
+    }
+  }
+}
+function triggerAlarm(a) {
+  playSound(a.sound);
+  showBanner(`⏰ ${a.label || a.time}`);
+  if (a.snoozeMin > 0 && a.snoozeCount > 0) {
+    const used = a.snoozeUsed || 0;
+    if (used < a.snoozeCount) {
+      a.snoozeUsed = used + 1;
+      a.snoozedUntil = Date.now() + a.snoozeMin * 60000;
+      saveState();
+      showBanner(`⏰ ${a.label || a.time}（${a.snoozeMin}分後 ${a.snoozeUsed}/${a.snoozeCount}）`);
+    } else {
+      a.snoozeUsed = 0; a.snoozedUntil = null; saveState();
+    }
+  }
+}
+
+let bannerTimer = null;
+function showBanner(text) {
+  const b = document.getElementById('banner');
+  b.textContent = text;
+  b.classList.add('show');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => b.classList.remove('show'), 5000);
+}
+
+const sidebar = document.getElementById('sidebar');
+const backdrop = document.getElementById('sidebarBackdrop');
+const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+
+document.getElementById('menuToggle').addEventListener('click', () => {
+  if (window.innerWidth < 720) {
+    sidebar.classList.remove('open');
+    backdrop.classList.remove('show');
+  } else {
+    sidebar.classList.toggle('collapsed');
+  }
+});
+
+mobileMenuBtn.addEventListener('click', () => {
+  sidebar.classList.add('open');
+  backdrop.classList.add('show');
+});
+backdrop.addEventListener('click', () => {
+  sidebar.classList.remove('open');
+  backdrop.classList.remove('show');
+});
+
+document.querySelectorAll('#menuList li').forEach(li => {
+  li.addEventListener('click', () => {
+    document.querySelectorAll('#menuList li').forEach(x => x.classList.remove('active'));
+    li.classList.add('active');
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('panel-' + li.dataset.tab).classList.add('active');
+    if (window.innerWidth < 720) {
+      sidebar.classList.remove('open');
+      backdrop.classList.remove('show');
+    }
+  });
+});
+
+function applyColors() {
+  const c = state.colors;
+  const root = document.documentElement.style;
+  root.setProperty('--bg', c.bg);
+  root.setProperty('--fg', c.fg);
+  root.setProperty('--accent', c.accent);
+  root.setProperty('--sub', c.sub);
+  root.setProperty('--panel', c.panel);
+  root.setProperty('--border', c.border);
+}
+function applyLayout() {
+  document.getElementById('clockArea').classList.toggle('row', state.layoutMode === 'row');
+}
+function applyFontSizes() {
+  const f = state.fontSizes;
+  const root = document.documentElement.style;
+  const setOrRemove = (prop, val) => {
+    if (val && val > 0) root.setProperty(prop, val + 'px');
+    else root.removeProperty(prop);
+  };
+  setOrRemove('--fs-clock-main', f.clockMain);
+  setOrRemove('--fs-clock-alt', f.clockAlt);
+  setOrRemove('--fs-date', f.date);
+  setOrRemove('--fs-date-alt', f.dateAlt);
+  setOrRemove('--fs-timer', f.timer);
+  setOrRemove('--fs-list', f.list);
+  setOrRemove('--analog-size', f.analogSize);
+}
+function applyDisplay() {
+  document.getElementById('analogWrap').style.display = state.showAnalog ? '' : 'none';
+  document.querySelector('.digital-area').style.display = state.showDigital ? '' : 'none';
+  document.body.classList.toggle('menu-right', state.menuPosition === 'right');
+  applyColors();
+  applyLayout();
+  applyFontSizes();
+}
+
+function bindToggle(el, getter, setter) {
+  function render() { el.classList.toggle('on', !!getter()); }
+  el.addEventListener('click', () => {
+    setter(!getter());
+    saveState(); render(); applyDisplay();
+  });
+  render();
+}
+
+function initSettingsUI() {
+  bindToggle(document.getElementById('showAnalog'), () => state.showAnalog, v => state.showAnalog = v);
+  bindToggle(document.getElementById('showDigital'), () => state.showDigital, v => state.showDigital = v);
+  bindToggle(document.getElementById('menuCollapsedInit'), () => state.menuCollapsedInit, v => state.menuCollapsedInit = v);
+
+  const timeMode = document.getElementById('timeMode');
+  timeMode.value = state.timeMode;
+  timeMode.addEventListener('change', () => { state.timeMode = timeMode.value; saveState(); });
+
+  const dateMode = document.getElementById('dateMode');
+  dateMode.value = state.dateMode;
+  dateMode.addEventListener('change', () => { state.dateMode = dateMode.value; saveState(); });
+
+  const layoutMode = document.getElementById('layoutMode');
+  layoutMode.value = state.layoutMode;
+  layoutMode.addEventListener('change', () => { state.layoutMode = layoutMode.value; saveState(); applyLayout(); });
+
+  const menuPosition = document.getElementById('menuPosition');
+  menuPosition.value = state.menuPosition;
+  menuPosition.addEventListener('change', () => {
+    state.menuPosition = menuPosition.value;
+    saveState();
+    applyDisplay();
+  });
+
+  const fsMap = {
+    fsClockMain: 'clockMain',
+    fsClockAlt: 'clockAlt',
+    fsDate: 'date',
+    fsDateAlt: 'dateAlt',
+    fsTimer: 'timer',
+    fsList: 'list',
+    analogSize: 'analogSize'
+  };
+  for (const [elId, key] of Object.entries(fsMap)) {
+    const el = document.getElementById(elId);
+    el.value = state.fontSizes[key] || '';
+    el.addEventListener('change', () => {
+      const v = parseInt(el.value, 10);
+      state.fontSizes[key] = isNaN(v) ? 0 : v;
+      saveState();
+      applyFontSizes();
+    });
+  }
+  document.getElementById('resetFontSizes').addEventListener('click', () => {
+    state.fontSizes = { ...DEFAULT_FONT_SIZES };
+    saveState();
+    applyFontSizes();
+    for (const [elId, key] of Object.entries(fsMap)) {
+      document.getElementById(elId).value = '';
+    }
+    showBanner('文字サイズをリセットしました');
+  });
+
+  const cBg = document.getElementById('colorBg');
+  const cFg = document.getElementById('colorFg');
+  const cAccent = document.getElementById('colorAccent');
+  const cPanel = document.getElementById('colorPanel');
+  cBg.value = state.colors.bg;
+  cFg.value = state.colors.fg;
+  cAccent.value = state.colors.accent;
+  cPanel.value = state.colors.panel;
+
+  function onColorChange() {
+    state.colors.bg = cBg.value;
+    state.colors.fg = cFg.value;
+    state.colors.accent = cAccent.value;
+    state.colors.panel = cPanel.value;
+    state.colors.border = shade(cPanel.value, -12);
+    state.colors.sub = mix(cFg.value, cBg.value, 0.55);
+    saveState(); applyColors();
+  }
+  [cBg, cFg, cAccent, cPanel].forEach(el => el.addEventListener('input', onColorChange));
+
+  document.getElementById('resetColors').addEventListener('click', () => {
+    state.colors = { ...DEFAULT_COLORS };
+    saveState(); applyColors();
+    cBg.value = state.colors.bg; cFg.value = state.colors.fg;
+    cAccent.value = state.colors.accent; cPanel.value = state.colors.panel;
+  });
+
+  const sw = document.getElementById('themeSwatches');
+  for (const [name, c] of Object.entries(THEME_PRESETS)) {
+    const d = document.createElement('div');
+    d.className = 'swatch';
+    d.title = name;
+    d.style.background = `linear-gradient(135deg, ${c.bg} 0 50%, ${c.accent} 50% 100%)`;
+    d.addEventListener('click', () => {
+      state.colors = { ...c };
+      saveState(); applyColors();
+      cBg.value = c.bg; cFg.value = c.fg;
+      cAccent.value = c.accent; cPanel.value = c.panel;
+    });
+    sw.appendChild(d);
+  }
+
+  document.getElementById('soundUpload').addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const id = 's' + Date.now();
+      state.customSounds.push({ id, name: file.name, dataUrl: reader.result });
+      saveState(); renderCustomSounds(); refreshSoundSelects();
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  });
+
+  document.getElementById('exportSettings').addEventListener('click', () => {
+    const data = JSON.stringify(state, null, 2);
+    const blob = new Blob([data], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const now = getNow();
+    a.href = url;
+    a.download = `clock-settings-${now.getFullYear()}${pad2(now.getMonth()+1)}${pad2(now.getDate())}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showBanner('設定を保存しました');
+  });
+
+  const importFile = document.getElementById('importSettingsFile');
+  document.getElementById('importSettingsBtn').addEventListener('click', () => importFile.click());
+  importFile.addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const s = JSON.parse(reader.result);
+        const merged = JSON.parse(JSON.stringify(DEFAULT_STATE));
+        Object.assign(merged, s);
+        merged.chime = Object.assign({}, DEFAULT_STATE.chime, s.chime || {});
+        merged.colors = Object.assign({}, DEFAULT_COLORS, s.colors || {});
+        merged.fontSizes = Object.assign({}, DEFAULT_FONT_SIZES, s.fontSizes || {});
+        merged.alarms = s.alarms || [];
+        merged.customSounds = s.customSounds || [];
+        state = merged;
+        saveState();
+        showBanner('設定を読み込みました（再読み込みします）');
+        setTimeout(() => location.reload(), 800);
+      } catch (err) {
+        alert('設定ファイルの読み込みに失敗しました：' + err.message);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  });
+
+  document.getElementById('resetAll').addEventListener('click', () => {
+    if (!confirm('全設定を初期化します。よろしいですか？')) return;
+    localStorage.removeItem('clockAppState2');
+    location.reload();
+  });
+}
+
+function hexToRgb(hex) {
+  const h = hex.replace('#','');
+  const v = h.length === 3 ? h.split('').map(x => x+x).join('') : h;
+  return [parseInt(v.slice(0,2),16), parseInt(v.slice(2,4),16), parseInt(v.slice(4,6),16)];
+}
+function rgbToHex(r,g,b) {
+  return '#' + [r,g,b].map(x => Math.max(0,Math.min(255,Math.round(x))).toString(16).padStart(2,'0')).join('');
+}
+function shade(hex, pct) {
+  const [r,g,b] = hexToRgb(hex);
+  const f = pct / 100;
+  if (f < 0) return rgbToHex(r*(1+f), g*(1+f), b*(1+f));
+  return rgbToHex(r+(255-r)*f, g+(255-g)*f, b+(255-b)*f);
+}
+function mix(hex1, hex2, ratio) {
+  const a = hexToRgb(hex1), b = hexToRgb(hex2);
+  return rgbToHex(a[0]*(1-ratio)+b[0]*ratio, a[1]*(1-ratio)+b[1]*ratio, a[2]*(1-ratio)+b[2]*ratio);
+}
+
+function renderCustomSounds() {
+  const list = document.getElementById('customSoundList');
+  list.innerHTML = '';
+  for (const s of state.customSounds) {
+    const div = document.createElement('div');
+    div.className = 'list-item';
+    div.innerHTML = `<div class="info">${s.name}</div>
+      <div style="display:flex;gap:6px;">
+        <button class="btn sec" data-play="${s.id}">試聴</button>
+        <button class="btn danger" data-del="${s.id}">削除</button>
+      </div>`;
+    list.appendChild(div);
+  }
+  list.querySelectorAll('[data-play]').forEach(b => b.addEventListener('click', () => playCustomSound(b.dataset.play)));
+  list.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
+    state.customSounds = state.customSounds.filter(x => x.id !== b.dataset.del);
+    saveState(); renderCustomSounds(); refreshSoundSelects();
+  }));
+}
+function refreshSoundSelects() {
+  const s = document.getElementById('chimeSound');
+  buildSoundOptions(s);
+  s.value = state.chime.sound;
+}
+
+function initChimeUI() {
+  const enabled = document.getElementById('chimeEnabled');
+  bindToggle(enabled, () => state.chime.enabled, v => state.chime.enabled = v);
+  const mode = document.getElementById('chimeMode');
+  mode.value = state.chime.mode;
+  mode.addEventListener('change', () => { state.chime.mode = mode.value; saveState(); updateChimeRows(); });
+  const interval = document.getElementById('chimeInterval');
+  interval.value = state.chime.interval;
+  interval.addEventListener('change', () => { state.chime.interval = parseInt(interval.value) || 1; saveState(); });
+  const fixed = document.getElementById('chimeFixed');
+  fixed.value = state.chime.fixed;
+  fixed.addEventListener('change', () => { state.chime.fixed = fixed.value; saveState(); });
+  const sound = document.getElementById('chimeSound');
+  buildSoundOptions(sound);
+  sound.value = state.chime.sound;
+  sound.addEventListener('change', () => { state.chime.sound = sound.value; saveState(); });
+  document.getElementById('testChimeBtn').addEventListener('click', () => playSound(sound.value));
+  updateChimeRows();
+}
+function updateChimeRows() {
+  document.getElementById('chimeIntervalRow').style.display = state.chime.mode === 'interval' ? '' : 'none';
+  document.getElementById('chimeFixedRow').style.display = state.chime.mode === 'fixed' ? '' : 'none';
+}
+
+function renderAlarmList() {
+  const list = document.getElementById('alarmList');
+  list.innerHTML = '';
+  if (state.alarms.length === 0) {
+    list.innerHTML = '<div class="hint">アラームはまだありません。</div>';
+    return;
+  }
+  for (const a of state.alarms) {
+    const div = document.createElement('div');
+    div.className = 'list-item';
+    const snoozeInfo = a.snoozeMin > 0 ? `スヌーズ${a.snoozeMin}分×${a.snoozeCount}` : 'スヌーズなし';
+    div.innerHTML = `
+      <div class="info">
+        <strong>${a.time}</strong> ${a.label ? '— ' + a.label : ''}<br>
+        <small>${snoozeInfo} / ${soundName(a.sound)}</small>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <div class="toggle ${a.enabled ? 'on' : ''}" data-toggle="${a.id}"></div>
+        <button class="btn sec" data-edit="${a.id}">編集</button>
+        <button class="btn danger" data-del="${a.id}">削除</button>
+      </div>`;
+    list.appendChild(div);
+  }
+  list.querySelectorAll('[data-toggle]').forEach(t => t.addEventListener('click', () => {
+    const a = state.alarms.find(x => x.id === t.dataset.toggle);
+    a.enabled = !a.enabled; saveState(); renderAlarmList();
+  }));
+  list.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => {
+    openAlarmModal(state.alarms.find(x => x.id === b.dataset.edit));
+  }));
+  list.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
+    if (!confirm('削除しますか？')) return;
+    state.alarms = state.alarms.filter(x => x.id !== b.dataset.del);
+    saveState(); renderAlarmList();
+  }));
+}
+function soundName(id) {
+  if (BUILTIN_SOUNDS[id]) return BUILTIN_SOUNDS[id].name;
+  if (id.startsWith('custom:')) {
+    const s = state.customSounds.find(x => x.id === id.slice(7));
+    return s ? '追加: ' + s.name : '不明';
+  }
+  return '不明';
+}
+
+let editingAlarmId = null;
+function openAlarmModal(alarm) {
+  editingAlarmId = alarm ? alarm.id : null;
+  document.getElementById('alarmModalTitle').textContent = alarm ? 'アラーム編集' : 'アラーム追加';
+  const soundSel = document.getElementById('alarmSound');
+  buildSoundOptions(soundSel);
+  const timeIn = document.getElementById('alarmTime');
+  const labelIn = document.getElementById('alarmLabel');
+  const snoozeSel = document.getElementById('alarmSnooze');
+  const snoozeCustomRow = document.getElementById('alarmSnoozeCustomRow');
+  const snoozeCountRow = document.getElementById('alarmSnoozeCountRow');
+  const snoozeCustom = document.getElementById('alarmSnoozeCustom');
+  const snoozeCount = document.getElementById('alarmSnoozeCount');
+  if (alarm) {
+    timeIn.value = alarm.time;
+    labelIn.value = alarm.label || '';
+    soundSel.value = alarm.sound;
+    if (alarm.snoozeMin === 0) snoozeSel.value = 'off';
+    else if ([5,10,15].includes(alarm.snoozeMin)) snoozeSel.value = String(alarm.snoozeMin);
+    else snoozeSel.value = 'custom';
+    snoozeCustom.value = alarm.snoozeMin || 10;
+    snoozeCount.value = alarm.snoozeCount || 3;
+  } else {
+    const now = getNow();
+    timeIn.value = pad2(now.getHours()) + ':' + pad2(now.getMinutes());
+    labelIn.value = '';
+    soundSel.value = state.chime.sound || 'chime1';
+    snoozeSel.value = 'off';
+    snoozeCustom.value = 10; snoozeCount.value = 3;
+  }
+  function updateSnoozeRows() {
+    const v = snoozeSel.value;
+    snoozeCustomRow.style.display = v === 'custom' ? '' : 'none';
+    snoozeCountRow.style.display = v === 'off' ? 'none' : '';
+  }
+  snoozeSel.onchange = updateSnoozeRows;
+  updateSnoozeRows();
+  document.getElementById('alarmModalBg').classList.add('show');
+}
+function closeAlarmModal() {
+  document.getElementById('alarmModalBg').classList.remove('show');
+  editingAlarmId = null;
+}
+document.getElementById('addAlarmBtn').addEventListener('click', () => openAlarmModal(null));
+document.getElementById('alarmCancel').addEventListener('click', closeAlarmModal);
+document.getElementById('alarmSave').addEventListener('click', () => {
+  const time = document.getElementById('alarmTime').value;
+  if (!time) { alert('時刻を入力してください'); return; }
+  const label = document.getElementById('alarmLabel').value.trim();
+  const sound = document.getElementById('alarmSound').value;
+  const snoozeSel = document.getElementById('alarmSnooze').value;
+  let snoozeMin = 0;
+  if (snoozeSel === 'custom') snoozeMin = parseInt(document.getElementById('alarmSnoozeCustom').value) || 10;
+  else if (snoozeSel !== 'off') snoozeMin = parseInt(snoozeSel);
+  const snoozeCount = snoozeMin > 0 ? (parseInt(document.getElementById('alarmSnoozeCount').value) || 3) : 0;
+  const timeHM = time.slice(0, 5);
+  if (editingAlarmId) {
+    const a = state.alarms.find(x => x.id === editingAlarmId);
+    Object.assign(a, { time: timeHM, label, sound, snoozeMin, snoozeCount, snoozeUsed: 0, snoozedUntil: null });
+  } else {
+    state.alarms.push({ id: 'a' + Date.now(), time: timeHM, label, sound, snoozeMin, snoozeCount, snoozeUsed: 0, snoozedUntil: null, enabled: true });
+  }
+  saveState(); renderAlarmList(); closeAlarmModal();
+});
+
+let timerState = { remaining: 0, running: false, endAt: 0, intervalId: null, paused: false };
+function updateTimerDisplay() {
+  const el = document.getElementById('timerDisplay');
+  let sec = timerState.remaining;
+  if (timerState.running && !timerState.paused) {
+    sec = Math.max(0, Math.ceil((timerState.endAt - Date.now()) / 1000));
+    timerState.remaining = sec;
+  }
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  el.textContent = `${pad2(h)}:${pad2(m)}:${pad2(s)}`;
+}
+function startTimer() {
+  if (timerState.running && !timerState.paused) return;
+  if (timerState.paused) {
+    timerState.paused = false;
+    timerState.endAt = Date.now() + timerState.remaining * 1000;
+  } else {
+    const h = parseInt(document.getElementById('tHour').value) || 0;
+    const m = parseInt(document.getElementById('tMin').value) || 0;
+    const s = parseInt(document.getElementById('tSec').value) || 0;
+    const total = h*3600 + m*60 + s;
+    if (total <= 0) { alert('時間を設定してください'); return; }
+    timerState.remaining = total;
+    timerState.endAt = Date.now() + total * 1000;
+  }
+  timerState.running = true;
+  if (timerState.intervalId) clearInterval(timerState.intervalId);
+  timerState.intervalId = setInterval(() => {
+    updateTimerDisplay();
+    if (timerState.remaining <= 0) stopTimer(true);
+  }, 200);
+  updateTimerDisplay();
+}
+function pauseTimer() {
+  if (!timerState.running || timerState.paused) return;
+  timerState.paused = true;
+  timerState.remaining = Math.max(0, Math.ceil((timerState.endAt - Date.now()) / 1000));
+  if (timerState.intervalId) clearInterval(timerState.intervalId);
+  updateTimerDisplay();
+}
+function stopTimer(finished) {
+  timerState.running = false; timerState.paused = false;
+  if (timerState.intervalId) { clearInterval(timerState.intervalId); timerState.intervalId = null; }
+  if (finished) {
+    timerState.remaining = 0; updateTimerDisplay();
+    playSound(state.timerSound); showBanner('⏱ タイマー終了');
+  }
+}
+function resetTimer() {
+  stopTimer(false); timerState.remaining = 0; updateTimerDisplay();
+}
+document.getElementById('timerStart').addEventListener('click', startTimer);
+document.getElementById('timerPause').addEventListener('click', pauseTimer);
+document.getElementById('timerReset').addEventListener('click', resetTimer);
+
+function init() {
+  applyDisplay();
+  initSettingsUI();
+  initChimeUI();
+  renderAlarmList();
+  renderCustomSounds();
+  refreshSoundSelects();
+  updateTimerDisplay();
+  if (state.menuCollapsedInit && window.innerWidth >= 720) sidebar.classList.add('collapsed');
+
+  syncTime();
+  updateClock();
+  setInterval(updateClock, 250);
+  document.body.addEventListener('click', () => getAudioCtx(), { once: true });
+}
+init();
+</script>
+</body>
+</html>
